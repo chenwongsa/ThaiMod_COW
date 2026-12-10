@@ -73,6 +73,13 @@ Group / Expansive Worlds. Do not re-sell or re-host without permission.
 มอดฟรีจากแฟนเกม ห้ามนำไปขายทุกกรณี
 
 --- Changelog ---
+v1.3 (2026-12-10) — December 2026 game update + Texas Hunting Reserve
+- Works with the December 2026 game update (Epic build 3398041 / archives
+  3398306). The game moved its text and font files; the installer now finds
+  them automatically, so v1.2 no longer works and v1.3 is required.
+- Texas Hunting Reserve (Goodnight Ranch) in Thai: story missions and
+  dialogue, notice-board jobs, mastery missions, new species, regions.
+- 22,388 strings in Thai.
 v1.2 (2026-10-30) — game update 30 Oct 2026 + 18 more translations
 - Verified on the 30 Oct 2026 game update (Epic build 3366163 / archives
   3364269): archive layout unchanged, mod works.

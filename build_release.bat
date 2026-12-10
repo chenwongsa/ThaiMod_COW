@@ -1,5 +1,5 @@
 @echo off
-REM Build ThaiMod Installer v1.2 with PyInstaller (onedir mode)
+REM Build ThaiMod Installer v1.3 with PyInstaller (onedir mode)
 cd /d "%~dp0"
 echo === Cleaning previous build ===
 if exist build rmdir /s /q build

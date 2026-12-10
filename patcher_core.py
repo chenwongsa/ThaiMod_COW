@@ -1,18 +1,19 @@
 # -*- coding: utf-8 -*-
 """
 Core patch logic for the theHunter:COTW Thai mod installer.
-In-place patch of game72 (Thai strings) + game78 (Thai font + logo).
+In-place patch of the StringLookup archive (Thai strings) + the UI archive (Thai font + logo).
 Small backup (~1MB) enables clean uninstall (no need to keep 900MB arcs).
+Entries are found by their name hash in every game*.tab: game updates repack the archives
+(Dec 2026: StringLookup game72 #495 -> game75 #517, font/logo game78 #3697/#3722 -> game82 #88/#113).
 """
 import struct, json, os
 from pathlib import Path
 
 SP = 448
-POOLREL = 14_130_912    # updated 2026-09-15 for game v0.14 (Old West Weapon Pack patch)
 ALIGN = 0x1000
-STR_ENTRY = 495         # game72 entry: the StringLookup ADF (was 157 in v0.13)
-FONT_ENTRY = 3697       # game78 entry: font_en.gfx (CFX) (was 2529 in v0.13)
-LOGO_ENTRY = 3722       # game78 entry: UI atlas holding the main-menu logo (was 2562 in v0.13)
+STR_HASH = 0xB8D20A3C   # StringLookup ADF
+FONT_HASH = 0x29A97C26  # font_en.gfx (CFX)
+LOGO_HASH = 0xAF241549  # UI atlas holding the main-menu logo
 # Thai non-spacing marks that vanish if they are the LAST char (Scaleform bug)
 TRAILMARK = set([0x0E31]) | set(range(0x0E34, 0x0E3B)) | set(range(0x0E47, 0x0E4F))
 
@@ -43,8 +44,9 @@ def build_string_entry(entry, trans, keyov, hk):
     """Grow the StringLookup pool with Thai. Returns (new_entry_bytes, blen)."""
     entry = bytearray(entry)
     assert struct.unpack_from("<I", entry, 0)[0] == 0x41444620, "not an ADF entry"
-    assert struct.unpack_from("<I", entry, 96 + 0x10)[0] == POOLREL, "unexpected pool layout (game version mismatch?)"
-    pool_base = 96 + POOLREL
+    poolrel = struct.unpack_from("<I", entry, 96 + 0x10)[0]   # 14,130,912 in v0.14; grows when the game adds strings
+    assert SP - 96 < poolrel < len(entry), "unexpected pool layout (game version mismatch?)"
+    pool_base = 96 + poolrel
     pool = bytes(entry[pool_base:])
     pool_used = struct.unpack_from("<I", entry, 96 + 0x18)[0]
     inst_off = struct.unpack_from("<I", entry, 0x0C)[0]
@@ -93,9 +95,24 @@ def build_string_entry(entry, trans, keyov, hk):
     return bytes(new), blen
 
 
-def arcs(game_root):
+def layout(game_root):
+    """Where the StringLookup, the font and the logo atlas live now: {"str"|"font"|"logo": (arc, tab, index)},
+    found by name hash in every game*.tab. Raises FileNotFoundError if one is missing."""
     a = Path(game_root) / "archives_win64"
-    return a / "game72.arc", a / "game72.tab", a / "game78.arc", a / "game78.tab"
+    want = {STR_HASH: "str", FONT_HASH: "font", LOGO_HASH: "logo"}
+    found = {}
+    for t in sorted(a.glob("game*.tab")):
+        tab = t.read_bytes()
+        for i in range((len(tab) - 0xC) // 12):
+            k = want.get(struct.unpack_from("<I", tab, 0xC + i * 12)[0])
+            if k:
+                found[k] = (t.with_suffix(".arc"), t, i)
+    missing = [k for k in want.values() if k not in found]
+    if missing:
+        raise FileNotFoundError("game entries not found: " + ", ".join(missing))
+    if found["font"][1] != found["logo"][1]:
+        raise FileNotFoundError("font and logo are in different archives (unsupported game version)")
+    return found
 
 
 def find_game():
@@ -121,7 +138,7 @@ def find_game():
         cands.append(Path(f"{d}:/Games/theHunterCallOfTheWild"))
     for c in cands:
         try:
-            if (c / "archives_win64" / "game72.arc").exists():
+            if (c / "theHunterCotW_F.exe").exists() and (c / "archives_win64").is_dir():
                 return str(c)
         except Exception:
             pass
@@ -131,13 +148,17 @@ def find_game():
 def _backup_matches(game_root):
     """True only if the game files are still the modded ones this backup was made for.
     After a game update or Verify Files the backup is stale: restoring it would truncate the new archives."""
-    g72a, g72t, g78a, g78t = arcs(game_root)
     try:
         m = json.loads((Path(game_root) / "archives_win64" / "_thaimod_backup" / "manifest.json").read_text())
-        _, so, ss = _tab_entry(g72t.read_bytes(), STR_ENTRY)
-        _, fo, fs = _tab_entry(g78t.read_bytes(), FONT_ENTRY)
-        return (so == (m["clean72"] + ALIGN - 1) // ALIGN * ALIGN and g72a.stat().st_size == so + ss
-                and fo == (m["clean78"] + ALIGN - 1) // ALIGN * ALIGN and g78a.stat().st_size == fo + fs)
+        L = layout(game_root)
+        sa, st, si = L["str"]
+        ga, gt, fi = L["font"]
+        if m.get("str_arc") != sa.stem or m.get("gfx_arc") != ga.stem:   # pre-1.3 backup or the game repacked
+            return False
+        _, so, ss = _tab_entry(st.read_bytes(), si)
+        _, fo, fs = _tab_entry(gt.read_bytes(), fi)
+        return (so == (m["clean_str"] + ALIGN - 1) // ALIGN * ALIGN and sa.stat().st_size == so + ss
+                and fo == (m["clean_gfx"] + ALIGN - 1) // ALIGN * ALIGN and ga.stat().st_size == fo + fs)
     except Exception:
         return False
 
@@ -145,22 +166,22 @@ def _backup_matches(game_root):
 def validate(game_root, moddata):
     """Return dict: valid, message, version_ok, already_installed."""
     root = Path(game_root)
-    g72a, g72t, g78a, g78t = arcs(root)
-    exe = root / "theHunterCotW_F.exe"
-    for f in (g72a, g72t, g78a, g78t):
-        if not f.exists():
-            return {"valid": False, "message": f"ไม่พบ {f.name} — โฟลเดอร์นี้ไม่ใช่เกม COTW"}
-    if not exe.exists():
+    if not (root / "theHunterCotW_F.exe").exists():
         return {"valid": False, "message": "ไม่พบ theHunterCotW_F.exe — เลือกโฟลเดอร์หลักของเกม"}
+    try:
+        L = layout(root)
+    except FileNotFoundError:
+        return {"valid": False, "message": "หาไฟล์ข้อความ/ฟอนต์ของเกมไม่เจอ — โฟลเดอร์นี้ไม่ใช่เกม COTW หรือเกมเวอร์ชันนี้ยังไม่รองรับ"}
     ref = json.loads((Path(moddata) / "refinfo.json").read_text(encoding='utf-8'))
     already = _backup_matches(root)   # a stale backup (game updated since) does not count
-    sz = g72a.stat().st_size
-    version_ok = (sz == ref["game72_arc_size"]) or already
+    sa = L["str"][0]
+    sz = sa.stat().st_size
+    version_ok = (sa.stem == ref["str_arc"] and sz == ref["str_arc_size"]) or already
     msg = "พบเกม COTW ✓"
     if already:
         msg += "  (ติดตั้งมอดไว้แล้ว — กด INSTALL เพื่ออัปเดต)"
     elif not version_ok:
-        msg += f"  ⚠️ เวอร์ชันอาจไม่ตรง (คาด {ref['game72_arc_size']:,} ไบต์, พบ {sz:,}) — ติดตั้งได้แต่เสี่ยง"
+        msg += f"  ⚠️ เวอร์ชันอาจไม่ตรง (คาด {ref['str_arc']} {ref['str_arc_size']:,} ไบต์, พบ {sa.stem} {sz:,}) — ติดตั้งได้แต่เสี่ยง"
     return {"valid": True, "message": msg, "version_ok": version_ok, "already_installed": already}
 
 
@@ -178,7 +199,6 @@ def _load_mod(moddata):
 
 def install(game_root, moddata, progress=lambda p, m: None):
     root = Path(game_root)
-    g72a, g72t, g78a, g78t = arcs(root)
     bkdir = root / "archives_win64" / "_thaimod_backup"
     # 1) if already installed, restore first so we build from the clean base
     #    BUT: if backup manifest is stale (game updated after mod was installed),
@@ -197,80 +217,86 @@ def install(game_root, moddata, progress=lambda p, m: None):
     bkdir.mkdir(parents=True, exist_ok=True)
 
     progress(5, "สำรองไฟล์เดิม (backup)...")
-    clean72 = g72a.stat().st_size
-    clean78 = g78a.stat().st_size
-    (bkdir / "game72.tab.bak").write_bytes(g72t.read_bytes())
-    (bkdir / "game78.tab.bak").write_bytes(g78t.read_bytes())
+    L = layout(root)
+    sa, st, si = L["str"]               # archive with the StringLookup (game72 in v0.14, game75 since Dec 2026)
+    ga, gt, fi = L["font"]              # archive with the font + logo atlas (game78 -> game82)
+    li = L["logo"][2]
+    clean_str = sa.stat().st_size
+    clean_gfx = ga.stat().st_size
+    (bkdir / "str.tab.bak").write_bytes(st.read_bytes())
+    (bkdir / "gfx.tab.bak").write_bytes(gt.read_bytes())
     # original logo entry bytes (for restore)
-    t78 = g78t.read_bytes()
-    _, lo, ls = _tab_entry(t78, LOGO_ENTRY)
-    with open(g78a, "rb") as f:
+    _, lo, ls = _tab_entry(gt.read_bytes(), li)
+    with open(ga, "rb") as f:
         f.seek(lo); (bkdir / "logo_orig.bin").write_bytes(f.read(ls))
     (bkdir / "manifest.json").write_text(json.dumps(
-        {"clean72": clean72, "clean78": clean78, "logo_off": lo, "logo_size": ls}))
+        {"str_arc": sa.stem, "gfx_arc": ga.stem, "clean_str": clean_str, "clean_gfx": clean_gfx,
+         "logo_off": lo, "logo_size": ls}))
 
-    # 2) patch game72 strings
+    # 2) patch the strings
     progress(15, "โหลดข้อมูลคำแปล...")
     trans, keyov, hk = _load_mod(moddata)
-    tab72 = bytearray(g72t.read_bytes())
-    _, ro, size = _tab_entry(tab72, STR_ENTRY)
-    with open(g72a, "rb") as f:
+    tab_s = bytearray(st.read_bytes())
+    _, ro, size = _tab_entry(tab_s, si)
+    with open(sa, "rb") as f:
         f.seek(ro); entry = f.read(size)
     progress(30, "สร้างข้อความไทย (2 หมื่นคำ)...")
     new_entry, blen = build_string_entry(entry, trans, keyov, hk)
-    new_off = (clean72 + ALIGN - 1) // ALIGN * ALIGN
-    progress(55, "เขียนไฟล์ game72 (ข้อความ)...")
-    with open(g72a, "r+b") as f:
-        f.truncate(clean72)                 # ensure clean base
-        f.seek(clean72); f.write(b'\x00' * (new_off - clean72))
+    new_off = (clean_str + ALIGN - 1) // ALIGN * ALIGN
+    progress(55, f"เขียนไฟล์ {sa.stem} (ข้อความ)...")
+    with open(sa, "r+b") as f:
+        f.truncate(clean_str)               # ensure clean base
+        f.seek(clean_str); f.write(b'\x00' * (new_off - clean_str))
         f.write(new_entry)
-    _tab_set(tab72, STR_ENTRY, new_off, len(new_entry))
-    g72t.write_bytes(tab72)
+    _tab_set(tab_s, si, new_off, len(new_entry))
+    st.write_bytes(tab_s)
 
-    # 3) patch game78 font + logo
+    # 3) patch font + logo
     progress(75, "ติดตั้งฟอนต์ไทย + โลโก้...")
-    tab78 = bytearray(g78t.read_bytes())
+    tab_g = bytearray(gt.read_bytes())
     # logo: in-place overwrite (same size)
     logo = (Path(moddata) / "logo_2562.bin").read_bytes()
-    _, lo2, ls2 = _tab_entry(tab78, LOGO_ENTRY)
+    _, lo2, ls2 = _tab_entry(tab_g, li)
     assert len(logo) == ls2, "logo size mismatch (game version?)"
     # font: append + retarget
     font = (Path(moddata) / "font_en.gfx").read_bytes()
     assert font[:3] == b'CFX', "font not CFX"
-    font_off = (clean78 + ALIGN - 1) // ALIGN * ALIGN
-    with open(g78a, "r+b") as f:
-        f.truncate(clean78)
+    font_off = (clean_gfx + ALIGN - 1) // ALIGN * ALIGN
+    with open(ga, "r+b") as f:
+        f.truncate(clean_gfx)
         f.seek(lo2); f.write(logo)                       # logo overwrite
-        f.seek(clean78); f.write(b'\x00' * (font_off - clean78))
+        f.seek(clean_gfx); f.write(b'\x00' * (font_off - clean_gfx))
         f.write(font)                                    # font append
-    _tab_set(tab78, FONT_ENTRY, font_off, len(font))
-    g78t.write_bytes(tab78)
+    _tab_set(tab_g, fi, font_off, len(font))
+    gt.write_bytes(tab_g)
     progress(100, "ติดตั้งเสร็จสมบูรณ์! 🇹🇭")
     return True
 
 
 def uninstall(game_root, quiet=False, progress=lambda p, m: None):
     root = Path(game_root)
-    g72a, g72t, g78a, g78t = arcs(root)
     bkdir = root / "archives_win64" / "_thaimod_backup"
     man = bkdir / "manifest.json"
     if not man.exists() or not _backup_matches(root):
         return False
     m = json.loads(man.read_text())
+    a = root / "archives_win64"
+    sa, st = a / (m["str_arc"] + ".arc"), a / (m["str_arc"] + ".tab")
+    ga, gt = a / (m["gfx_arc"] + ".arc"), a / (m["gfx_arc"] + ".tab")
     if not quiet:
-        progress(20, "คืนค่า game72...")
-    # game72: truncate + restore tab
-    with open(g72a, "r+b") as f:
-        f.truncate(m["clean72"])
-    g72t.write_bytes((bkdir / "game72.tab.bak").read_bytes())
+        progress(20, f"คืนค่า {sa.stem}...")
+    # strings: truncate + restore tab
+    with open(sa, "r+b") as f:
+        f.truncate(m["clean_str"])
+    st.write_bytes((bkdir / "str.tab.bak").read_bytes())
     if not quiet:
-        progress(60, "คืนค่า game78 (ฟอนต์/โลโก้)...")
-    # game78: restore logo bytes + truncate font + restore tab
+        progress(60, f"คืนค่า {ga.stem} (ฟอนต์/โลโก้)...")
+    # font/logo: restore logo bytes + truncate font + restore tab
     logo_orig = (bkdir / "logo_orig.bin").read_bytes()
-    with open(g78a, "r+b") as f:
+    with open(ga, "r+b") as f:
         f.seek(m["logo_off"]); f.write(logo_orig)
-        f.truncate(m["clean78"])
-    g78t.write_bytes((bkdir / "game78.tab.bak").read_bytes())
+        f.truncate(m["clean_gfx"])
+    gt.write_bytes((bkdir / "gfx.tab.bak").read_bytes())
     # remove backup
     for p in bkdir.glob("*"):
         p.unlink()

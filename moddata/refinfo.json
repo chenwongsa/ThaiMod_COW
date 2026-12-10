@@ -1,11 +1,12 @@
 {
- "game_version": "0.14 (verified again on the 2026-10-30 update: Epic code 3366163 / archives 3364269)",
- "game72_arc_size": 891215872,
- "game78_arc_size": 889061376,
- "logo_entry_offset": 702517248,
+ "game_version": "Dec 2026 update (Epic code 3398041 / archives 3398306): StringLookup game75 #517, font game82 #88, logo game82 #113",
+ "str_arc": "game75",
+ "str_arc_size": 891179008,
+ "gfx_arc": "game82",
+ "gfx_arc_size": 890269696,
+ "logo_entry_offset": 54116352,
  "logo_entry_size": 979552,
- "font_entry_index": 3697,
- "font_orig_offset": 687132672,
+ "font_orig_offset": 38703104,
  "font_orig_size": 103876,
- "mod_version": "1.2"
+ "mod_version": "1.3"
 }

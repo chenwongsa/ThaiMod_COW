@@ -1,3 +1,7 @@
+### v1.3 (2026-12-10) — December 2026 game update + Texas Hunting Reserve
+e0c5f7fd00c1aa7a5a40f38b23e4e61adf6fde8ca79cefd177a94b09b4341575 *ThaiMod_Installer_WildHorizonGaming.exe
+474b99ab5aa1ed0c717721e8bba12d131ded3bcf39a22d614181b08f0ffbd439 *COTW_ThaiMod_WildHorizonGaming_v1.3.zip
+
 ### v1.2 (2026-10-30) — game update 30 Oct 2026 + 18 translations
 5ac6b10f17c836074db049494b77441905d98a7930bb7ddca6f39b4d0b7ce239 *ThaiMod_Installer_WildHorizonGaming.exe
 300f320c65afa568b3bf0f65649e93afa9fc6f6b4fcf87f73e189d1a343d253c *COTW_ThaiMod_WildHorizonGaming_v1.2.zip

@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.3 — 2026-12-10
+
+**Compatibility:** COTW game update of December 2026 (Epic build `3398041` / archives `3398306`). The game repacked its archives: the StringLookup moved from `game72` #495 to `game75` #517, and the font and logo moved from `game78` #3697/#3722 to `game82` #88/#113. The v1.2 installer cannot find them, so everyone needs v1.3.
+
+### Fixed
+- **The installer finds the game files by their name hash** in every `game*.tab` instead of fixed archive numbers, and reads the text-pool position from the file header. A future update that only moves files will not break it.
+- Backups now record which archives they belong to. A backup from v1.2 is treated as stale and discarded instead of restored.
+
+### Added
+- **Texas Hunting Reserve (Goodnight Ranch)** in Thai, 593 new strings: the ranch story missions and Bill Crockett's dialogue, the 30 notice-board jobs, 16 mastery side missions, new species info (Ankole-Watusi, Scimitar-Horned Oryx, Père David's Deer, Wild Hog), regions and lookouts, new fur types, Multi Trophy Mounts, and the 10th-anniversary events.
+
+Total: 22,388 strings in Thai.
+
+### Upgrade guide
+- Run the v1.3 installer and click INSTALL. It discards the old v1.2 backup automatically.
+
+---
+
 ## v1.2 — 2026-10-30
 
 **Compatibility:** COTW game update of 30 Oct 2026 (Epic build `3366163` / archives `3364269`). The archive layout is unchanged from v0.14 (StringLookup game72 #495, font game78 #3697, logo game78 #3722), so v1.1 still installs; v1.2 adds translations.
